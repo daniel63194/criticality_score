@@ -72,7 +72,7 @@ func FetchIssueCount(ctx context.Context, c *githubapi.Client, owner, name strin
 	query := url.Values{}
 	query.Set("state", string(state))
 	query.Set("since", since.Format(time.RFC3339))
-	n, err := countByPaging(ctx, c.Rest(), fmt.Sprintf("repos/%s/%s/issues", owner, name), query, MaxIssuesLimit)
+	n, _, err := countByPaging(ctx, c.Rest(), fmt.Sprintf("repos/%s/%s/issues", owner, name), query, MaxIssuesLimit)
 	if c := githubapi.ErrorResponseStatusCode(err); 500 <= c && c < 600 {
 		return MaxIssuesLimit, nil
 	}
@@ -111,14 +111,14 @@ func FetchIssueCommentCount(ctx context.Context, c *githubapi.Client, owner, nam
 	// No "last" link: count by paging, as in FetchIssueCount.
 	query := url.Values{}
 	query.Set("since", since.Format(time.RFC3339))
-	n, err := countByPaging(ctx, c.Rest(), fmt.Sprintf("repos/%s/%s/issues/comments", owner, name), query, MaxIssuesLimit)
+	n, truncated, err := countByPaging(ctx, c.Rest(), fmt.Sprintf("repos/%s/%s/issues/comments", owner, name), query, MaxIssuesLimit)
 	if c := githubapi.ErrorResponseStatusCode(err); 500 <= c && c < 600 {
 		return 0, ErrorTooManyResults
 	}
 	if err != nil {
 		return 0, err
 	}
-	if n >= MaxIssuesLimit {
+	if truncated {
 		return 0, ErrorTooManyResults
 	}
 	return n, nil
@@ -126,31 +126,31 @@ func FetchIssueCommentCount(ctx context.Context, c *githubapi.Client, owner, nam
 
 // countByPaging counts the results of a GitHub list endpoint by following the
 // rel="next" links of its responses. It stops once limit results have been
-// seen and returns limit in that case.
-func countByPaging(ctx context.Context, client *github.Client, path string, query url.Values, limit int) (int, error) {
+// seen. The boolean reports whether more results remain beyond the limit.
+func countByPaging(ctx context.Context, client *github.Client, path string, query url.Values, limit int) (int, bool, error) {
 	query.Set("per_page", strconv.Itoa(countPageSize))
 	next := path + "?" + query.Encode()
 	total := 0
 	for next != "" {
 		req, err := client.NewRequest(http.MethodGet, next, nil)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		var page []json.RawMessage
 		resp, err := client.Do(ctx, req, &page)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		total += len(page)
 		if total >= limit {
-			return limit, nil
+			return limit, total > limit || nextLink(resp) != "", nil
 		}
 		if len(page) == 0 {
 			break // Guard against a "next" link that never ends.
 		}
 		next = nextLink(resp)
 	}
-	return total, nil
+	return total, false, nil
 }
 
 // nextLink returns the URL of the rel="next" link in a response's Link

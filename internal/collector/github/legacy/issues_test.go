@@ -185,6 +185,9 @@ func TestFetchIssueCommentCount(t *testing.T) {
 		{name: "no comments", list: fakeList{total: 0}, want: 0},
 		{name: "last link present", list: fakeList{total: 37}, want: 37},
 		{name: "cursor pagination", list: fakeList{total: 37, cursor: true}, want: 37},
+		{name: "cursor pagination, just below limit", list: fakeList{total: MaxIssuesLimit - 1, cursor: true}, want: MaxIssuesLimit - 1},
+		{name: "cursor pagination, exact limit", list: fakeList{total: MaxIssuesLimit, cursor: true}, want: MaxIssuesLimit},
+		{name: "last link present, exact limit", list: fakeList{total: MaxIssuesLimit}, want: MaxIssuesLimit},
 		{name: "cursor pagination, too many", list: fakeList{total: MaxIssuesLimit + 1, cursor: true}, wantErr: ErrorTooManyResults},
 		{name: "server error", list: fakeList{status: http.StatusBadGateway}, wantErr: ErrorTooManyResults},
 	}
